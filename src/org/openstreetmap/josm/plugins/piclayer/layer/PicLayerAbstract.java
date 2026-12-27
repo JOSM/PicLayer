@@ -22,6 +22,7 @@ import java.util.Properties;
 import javax.swing.Action;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
+import javax.swing.Timer;
 
 import org.openstreetmap.josm.actions.RenameLayerAction;
 import org.openstreetmap.josm.data.Bounds;
@@ -123,6 +124,18 @@ public abstract class PicLayerAbstract extends Layer {
     private AffineTransform renderCacheTransform;
     private Rectangle renderCacheBounds;
     private boolean renderCacheDisabled;
+
+    // While the view or the picture transform changes, the picture is drawn fast instead.
+    // This timer triggers one high quality rendering once there was no change for HIGH_QUALITY_DELAY milliseconds.
+    private static final int HIGH_QUALITY_DELAY = 150;
+    private boolean highQualityDue;
+    private final Timer highQualityTimer = new Timer(HIGH_QUALITY_DELAY, e -> {
+        highQualityDue = true;
+        invalidate();
+    });
+    // The state of the previous paint, to tell a change from a repaint for another reason
+    private AffineTransform lastPaintTransform;
+    private Rectangle lastPaintBounds;
     private GeoLine refLine1To2;
     private GeoLine refLine2To3;
 
@@ -142,6 +155,8 @@ public abstract class PicLayerAbstract extends Layer {
 
         //Increase number
         imageCounter++;
+
+        highQualityTimer.setRepeats(false);
 
         // Load layer icon
         layerIcon = new ImageIcon(Toolkit.getDefaultToolkit().createImage(getClass().getResource("/images/layericon.png")));
@@ -472,8 +487,11 @@ public abstract class PicLayerAbstract extends Layer {
     }
 
     /**
-     * Draws the picture for the main map view in high quality. The rendering is kept
+     * Draws the picture for the main map view. The high quality rendering is kept
      * and reused for as long as the view and the picture transform stay the same.
+     * <p>
+     * While the view or the picture transform changes (eg: the map is panned or the picture is dragged),
+     * the picture is drawn fast instead. The high quality rendering follows once the changes stop.
      *
      * @param g2     graphics of the map view
      * @param g      graphics with the complete picture transform applied
@@ -488,11 +506,28 @@ public abstract class PicLayerAbstract extends Layer {
         if (device.isEmpty()) {
             return;
         }
+        boolean changed = !device.equals(lastPaintBounds) || !pictureTransform.equals(lastPaintTransform);
+        lastPaintBounds = device;
+        lastPaintTransform = pictureTransform;
         if (renderCache == null || !device.equals(renderCacheBounds) || !pictureTransform.equals(renderCacheTransform)) {
+            if (changed) {
+                highQualityDue = false;
+                highQualityTimer.restart();
+            } else if (!highQualityDue && !highQualityTimer.isRunning()) {
+                highQualityTimer.start();
+            }
+            if (!highQualityDue) {
+                drawPicture(g, width, height, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                return;
+            }
+            highQualityDue = false;
             if (!renderToCache(pictureTransform, device, width, height)) {
                 drawPicture(g, width, height, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
                 return;
             }
+        } else {
+            highQualityDue = false;
+            highQualityTimer.stop();
         }
         Graphics2D gd = (Graphics2D) g2.create();
         gd.setTransform(new AffineTransform());
@@ -535,6 +570,7 @@ public abstract class PicLayerAbstract extends Layer {
     @Override
     public synchronized void destroy() {
         super.destroy();
+        highQualityTimer.stop();
         renderCache = null;
     }
 
