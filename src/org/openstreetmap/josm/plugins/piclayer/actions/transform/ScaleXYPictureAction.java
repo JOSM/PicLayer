@@ -28,10 +28,10 @@ public class ScaleXYPictureAction extends GenericPicTransformAction {
     protected void doAction(MouseEvent e) {
         double centerX = MainApplication.getMap().mapView.getWidth() / 2;
         double centerY = MainApplication.getMap().mapView.getHeight() / 2;
-        double d0 = Math.max(prevMousePoint.distance(centerX, centerY), 10);
+        double d0 = prevMousePoint.distance(centerX, centerY);
         Point2D mousePoint = new Point(e.getX(), e.getY());
         double d = mousePoint.distance(centerX, centerY);
-        double scale = Math.max(d / d0, 0.9);
+        double scale = scaleFactor(d0, d);
         currentLayer.scalePictureBy(scale, scale);
     }
 }

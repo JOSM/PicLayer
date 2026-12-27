@@ -22,6 +22,8 @@ import org.openstreetmap.josm.tools.Shortcut;
  */
 public abstract class GenericPicTransformAction extends MapMode implements MouseListener, MouseMotionListener {
 
+    private static final double MIN_SCALE_DISTANCE = 10;
+
     protected boolean isDragging = false;
     protected PicLayerAbstract currentLayer = null;
     protected Point2D selectedPoint = null;
@@ -92,6 +94,20 @@ public abstract class GenericPicTransformAction extends MapMode implements Mouse
         isDragging = false;
         if (currentCommand != null)
             currentCommand.addIfChanged();
+    }
+
+    /**
+     * Calculates the scale factor for a drag between two distances from the scale center.
+     * Both distances are floored at {@link #MIN_SCALE_DISTANCE}, so the factor is never zero.
+     * The factor is not limited otherwise: the picture follows the mouse
+     * no matter how far the mouse moved between two events.
+     *
+     * @param prevDistance distance of the previous mouse position from the center, in pixels
+     * @param distance     distance of the current mouse position from the center, in pixels
+     * @return factor to scale the picture by
+     */
+    protected static double scaleFactor(double prevDistance, double distance) {
+        return Math.max(distance, MIN_SCALE_DISTANCE) / Math.max(prevDistance, MIN_SCALE_DISTANCE);
     }
 
     @Override
