@@ -7,6 +7,7 @@ import java.awt.*;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.NoninvertibleTransformException;
 import java.awt.geom.Point2D;
+import java.awt.image.BufferedImage;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
@@ -170,10 +171,38 @@ public abstract class PicLayerAbstract extends Layer {
         if (image == null) {
             throw new IOException(tr("PicLayer failed to load or import the image."));
         }
+        image = toFastDrawableImage(image);
         // Load image completely
         new ImageIcon(image).getImage();
 
         lookForCalibration();
+    }
+
+    /**
+     * Converts images in a pixel format without a standard type into a standard RGB format.
+     * ImageIO returns eg: most RGB TIFF files this way. Java2D draws such images
+     * transformed very slowly: about 15 to 20 times slower with nearest neighbor interpolation
+     * and 2 times slower with bicubic interpolation. Other images are returned unchanged.
+     *
+     * @param img the image as loaded
+     * @return an image with the same content that is fast to draw
+     */
+    private static Image toFastDrawableImage(Image img) {
+        if (!(img instanceof BufferedImage) || ((BufferedImage) img).getType() != BufferedImage.TYPE_CUSTOM) {
+            return img;
+        }
+        BufferedImage source = (BufferedImage) img;
+        try {
+            BufferedImage converted = new BufferedImage(source.getWidth(), source.getHeight(),
+                    source.getColorModel().hasAlpha() ? BufferedImage.TYPE_INT_ARGB_PRE : BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = converted.createGraphics();
+            g.drawImage(source, 0, 0, null);
+            g.dispose();
+            return converted;
+        } catch (OutOfMemoryError e) {
+            Logging.warn("PicLayer: not enough memory to convert the image, drawing will be slow");
+            return img;
+        }
     }
 
     /**
