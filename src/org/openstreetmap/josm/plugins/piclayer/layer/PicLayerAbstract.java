@@ -115,6 +115,14 @@ public abstract class PicLayerAbstract extends Layer {
     private boolean drawOrigin2To3Line;
     private boolean drawRef1To2Line;
     private boolean drawRef2To3Line;
+
+    // The last high quality rendering of the picture for the main map view, in device pixels,
+    // and the state it was rendered for. It is reused as long as neither the view
+    // nor the picture transform changes (eg: when only a marker is added).
+    private BufferedImage renderCache;
+    private AffineTransform renderCacheTransform;
+    private Rectangle renderCacheBounds;
+    private boolean renderCacheDisabled;
     private GeoLine refLine1To2;
     private GeoLine refLine2To3;
 
@@ -347,15 +355,13 @@ public abstract class PicLayerAbstract extends Layer {
 
             g.transform(transformer.getTransform());
 
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-
             // Draw picture
             int width = image.getWidth(null);
             int height = image.getHeight(null);
-            try {
-                g.drawImage(image, -width / 2, -height / 2, null);
-            } catch (RuntimeException e) {
-                Logging.error(e);
+            if (isMainMapViewPaint(g2, mv)) {
+                drawPictureCached(g2, g, mv, width, height);
+            } else {
+                drawPicture(g, width, height, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             }
 
             // Draw additional rectangle for the active pic layer
@@ -422,6 +428,114 @@ public abstract class PicLayerAbstract extends Layer {
         } else {
             Logging.error("PicLayerAbstract::paint - general drawing error (image is null or Graphics not 2D");
         }
+    }
+
+    /**
+     * Draws the picture directly.
+     *
+     * @param g             graphics with the complete picture transform applied
+     * @param width         picture width
+     * @param height        picture height
+     * @param interpolation value for {@link RenderingHints#KEY_INTERPOLATION}
+     */
+    private void drawPicture(Graphics2D g, int width, int height, Object interpolation) {
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, interpolation);
+        try {
+            g.drawImage(image, -width / 2, -height / 2, null);
+        } catch (RuntimeException e) {
+            Logging.error(e);
+        }
+    }
+
+    /**
+     * Checks if the main map view paints this layer for the screen. The main map view
+     * paints its layers into buffers, using graphics that are only scaled by the screen scale.
+     * Everything else (eg: another map view, printing, an image export) is not a paint for the screen.
+     *
+     * @param g2 graphics the layer is painted with
+     * @param mv map view the layer is painted for
+     * @return {@code true} if the rendering of the picture may be cached
+     */
+    private boolean isMainMapViewPaint(Graphics2D g2, MapView mv) {
+        if (renderCacheDisabled || !MainApplication.isDisplayingMapView() || mv != MainApplication.getMap().mapView) {
+            return false;
+        }
+        GraphicsConfiguration screen = mv.getGraphicsConfiguration();
+        if (screen == null) {
+            return false;
+        }
+        AffineTransform screenTransform = screen.getDefaultTransform();
+        AffineTransform transform = g2.getTransform();
+        return (transform.getType() & ~AffineTransform.TYPE_MASK_SCALE) == 0
+                && Math.abs(transform.getScaleX() - screenTransform.getScaleX()) < 1e-6
+                && Math.abs(transform.getScaleY() - screenTransform.getScaleY()) < 1e-6;
+    }
+
+    /**
+     * Draws the picture for the main map view in high quality. The rendering is kept
+     * and reused for as long as the view and the picture transform stay the same.
+     *
+     * @param g2     graphics of the map view
+     * @param g      graphics with the complete picture transform applied
+     * @param mv     the map view
+     * @param width  picture width
+     * @param height picture height
+     */
+    private void drawPictureCached(Graphics2D g2, Graphics2D g, MapView mv, int width, int height) {
+        AffineTransform pictureTransform = g.getTransform();
+        Rectangle device = g2.getTransform()
+                .createTransformedShape(new Rectangle(0, 0, mv.getWidth(), mv.getHeight())).getBounds();
+        if (device.isEmpty()) {
+            return;
+        }
+        if (renderCache == null || !device.equals(renderCacheBounds) || !pictureTransform.equals(renderCacheTransform)) {
+            if (!renderToCache(pictureTransform, device, width, height)) {
+                drawPicture(g, width, height, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                return;
+            }
+        }
+        Graphics2D gd = (Graphics2D) g2.create();
+        gd.setTransform(new AffineTransform());
+        gd.drawImage(renderCache, device.x, device.y, null);
+        gd.dispose();
+    }
+
+    /**
+     * Renders the picture in high quality into the render cache.
+     *
+     * @param pictureTransform complete transform from picture pixels to device pixels
+     * @param device           bounds of the map view in device pixels
+     * @param width            picture width
+     * @param height           picture height
+     * @return {@code false} if there is not enough memory for the cache. The cache is not used from then on.
+     */
+    private boolean renderToCache(AffineTransform pictureTransform, Rectangle device, int width, int height) {
+        if (renderCache == null || renderCache.getWidth() != device.width || renderCache.getHeight() != device.height) {
+            renderCache = null;
+            try {
+                renderCache = new BufferedImage(device.width, device.height, BufferedImage.TYPE_INT_ARGB_PRE);
+            } catch (OutOfMemoryError e) {
+                Logging.warn("PicLayer: not enough memory to keep the rendered picture, drawing will be slow");
+                renderCacheDisabled = true;
+                return false;
+            }
+        }
+        Graphics2D cg = renderCache.createGraphics();
+        cg.setBackground(new Color(0, true));
+        cg.clearRect(0, 0, device.width, device.height);
+        cg.translate(-device.x, -device.y);
+        cg.transform(pictureTransform);
+        drawPicture(cg, width, height, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        cg.dispose();
+        renderCacheTransform = pictureTransform;
+        renderCacheBounds = device;
+        return true;
+    }
+
+    @Override
+    public synchronized void destroy() {
+        super.destroy();
+        renderCache = null;
     }
 
     /**
