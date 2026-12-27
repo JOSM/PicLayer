@@ -41,13 +41,11 @@ public class MovePointAction extends GenericPicTransformAction {
     }
 
     @Override
-    public void mouseClicked(MouseEvent e) {
-        if (currentLayer == null)
-            return;
-
-        try {
-            Point2D pressed = currentLayer.transformPoint(e.getPoint());
-            if (selectedPoint == null) {
+    public void mouseReleased(MouseEvent e) {
+        // A click that did not hit an existing point creates a new point
+        if (currentLayer != null && selectedPoint == null && isClick(e)) {
+            try {
+                Point2D pressed = currentLayer.transformPoint(e.getPoint());
                 currentLayer.getTransformer().addOriginPoint(pressed);
 
                 // add untransformed lat/lon for AutoCalibration action
@@ -55,13 +53,11 @@ public class MovePointAction extends GenericPicTransformAction {
                 double latY = latLonPoint.getY();
                 double lonX = latLonPoint.getX();
                 currentLayer.getTransformer().addLatLonOriginPoint(new Point2D.Double(lonX, latY));
+            } catch (NoninvertibleTransformException e1) {
+                Logging.error(e1);
             }
-            if (currentCommand != null) {
-                currentCommand.addIfChanged();
-            }
-        } catch (NoninvertibleTransformException e1) {
-            Logging.error(e1);
         }
+        super.mouseReleased(e);
     }
 
     @Override

@@ -23,6 +23,11 @@ import org.openstreetmap.josm.tools.Shortcut;
 public abstract class GenericPicTransformAction extends MapMode implements MouseListener, MouseMotionListener {
 
     private static final double MIN_SCALE_DISTANCE = 10;
+    // A press and release count as a click if the mouse stayed this close (in pixels) to where it was pressed
+    private static final double CLICK_TOLERANCE = 5;
+
+    // Where the left button was pressed, or null if the current press can not become a click any more
+    private Point pressPoint = null;
 
     protected boolean isDragging = false;
     protected PicLayerAbstract currentLayer = null;
@@ -66,6 +71,7 @@ public abstract class GenericPicTransformAction extends MapMode implements Mouse
             if (currentLayer != null && e.getButton() == MouseEvent.BUTTON1) {
                 requestFocusInMapView();
                 isDragging = true;
+                pressPoint = new Point(e.getPoint());
                 prevMousePoint = new Point(e.getPoint());
                 prevEastNorth = MainApplication.getMap().mapView.getEastNorth(e.getX(), e.getY());
                 // try to find and fill selected point if possible
@@ -77,6 +83,9 @@ public abstract class GenericPicTransformAction extends MapMode implements Mouse
 
     @Override
     public void mouseDragged(MouseEvent e) {
+        if (pressPoint != null && pressPoint.distance(e.getPoint()) > CLICK_TOLERANCE) {
+            pressPoint = null;
+        }
         // Call action performing
         if (isDragging && currentLayer != null) {
             doAction(e);
@@ -92,8 +101,24 @@ public abstract class GenericPicTransformAction extends MapMode implements Mouse
     public void mouseReleased(MouseEvent e) {
         // End action
         isDragging = false;
+        if (e.getButton() == MouseEvent.BUTTON1) {
+            pressPoint = null;
+        }
         if (currentCommand != null)
             currentCommand.addIfChanged();
+    }
+
+    /**
+     * Checks if a mouse release ends a click. Unlike {@code mouseClicked}, this tolerates
+     * a small mouse movement, as long as the mouse stayed within a few pixels of where it was pressed.
+     * Subclasses must call this before {@code super.mouseReleased(e)}.
+     *
+     * @param e the mouse released event
+     * @return {@code true} if the left button was released after a click
+     */
+    protected boolean isClick(MouseEvent e) {
+        return pressPoint != null && e.getButton() == MouseEvent.BUTTON1
+                && pressPoint.distance(e.getPoint()) <= CLICK_TOLERANCE;
     }
 
     /**

@@ -22,18 +22,13 @@ public class RemovePointAction extends GenericPicTransformAction {
     }
 
     @Override
-    public void mouseClicked(MouseEvent e) {
-        if (currentLayer == null)
-            return;
-
-        if (selectedPoint != null) {
+    public void mouseReleased(MouseEvent e) {
+        if (currentLayer != null && selectedPoint != null && isClick(e)) {
             currentLayer.getTransformer().removeLatLonOriginPoint(selectedPoint);
             currentLayer.getTransformer().removeOriginPoint(selectedPoint);
             selectedPoint = null;
         }
-        if (currentCommand != null) {
-            currentCommand.addIfChanged();
-        }
+        super.mouseReleased(e);
     }
 
     @Override
