@@ -25,9 +25,9 @@ public class ScaleXPictureAction extends GenericPicTransformAction {
     @Override
     protected void doAction(MouseEvent e) {
         double centerX = MainApplication.getMap().mapView.getWidth() / 2;
-        double dx0 = Math.max(Math.abs(prevMousePoint.getX() - centerX), 10);
+        double dx0 = Math.abs(prevMousePoint.getX() - centerX);
         double dx = Math.abs(e.getX() - centerX);
-        double scaleX = Math.max(dx / dx0, 0.9);
+        double scaleX = scaleFactor(dx0, dx);
         currentLayer.scalePictureBy(scaleX, 1.0);
     }
 }
